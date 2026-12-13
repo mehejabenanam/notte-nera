@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1) Replace the text below with YOUR user UID (Firebase Console > Authentication > Users).
+    function isOwner() {
+      return request.auth != null && request.auth.uid == "gaOZ1r9jjgaOzDukvbXnTMSbzkx1";
+    }
+
+    // Orders: the public may only CREATE a well-formed order. Only you can read or change it.
+    // Note: rules cannot look up product prices, so check each order against your catalogue
+    // (the admin Orders tab flags any mismatch for you).
+    function validOrder(d) {
+      return d.keys().hasOnly(['customerName','phone','deliveryArea','address','paymentMethod','transactionId','items','subtotal','shippingFee','total','status','createdAt'])
+        && d.keys().hasAll(['customerName','phone','deliveryArea','address','paymentMethod','transactionId','items','subtotal','shippingFee','total','status','createdAt'])
+        && d.customerName is string && d.customerName.size() >= 2 && d.customerName.size() <= 80
+        && d.phone is string && d.phone.matches('^(\\+?880|0)1[3-9][0-9]{8}$')
+        && d.address is string && d.address.size() >= 10 && d.address.size() <= 300
+        && d.deliveryArea in ['Dhaka', 'Outside Dhaka']
+        && d.paymentMethod in ['Cash on Delivery', 'bKash', 'Nagad']
+        && d.transactionId is string && d.transactionId.size() <= 40
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 20
+        && d.subtotal is number && d.shippingFee is number && d.total is number
+        && d.subtotal > 0 && d.shippingFee >= 0 && d.total == d.subtotal + d.shippingFee
+        && d.status == 'new'
+        && d.createdAt == request.time;
+    }
+
+    function validMessage(d) {
+      return d.keys().hasOnly(['type','name','contact','message','createdAt'])
+        && d.keys().hasAll(['type','name','contact','message','createdAt'])
+        && d.type in ['contact', 'newsletter']
+        && d.name is string && d.name.size() <= 80
+        && d.contact is string && d.contact.size() >= 3 && d.contact.size() <= 120
+        && d.message is string && d.message.size() <= 1000
+        && d.createdAt == request.time;
+    }
+
+    // Products: everyone can read VISIBLE products. Only you can create, change or delete.
+    match /products/{id} {
+      allow read: if resource.data.visible == true || isOwner();
+      allow write: if isOwner();
+    }
+
+    match /orders/{id} {
+      allow create: if validOrder(request.resource.data);
+      allow read, update, delete: if isOwner();
+    }
+
+    match /messages/{id} {
+      allow create: if validMessage(request.resource.data);
+      allow read, update, delete: if isOwner();
+    }
+  }
+}
